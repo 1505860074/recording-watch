@@ -1,0 +1,258 @@
+#!/usr/bin/env python3
+"""recording-watch - Auto-convert screen recordings to MP4 and prune old videos.
+
+Watches a recordings directory (default: GNOME Screencasts folder), converts
+finished WebM recordings to broadly compatible H.264/AAC MP4, skips files that
+are still being recorded, and deletes videos older than the retention period.
+"""
+
+import fcntl
+import os
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+__version__ = "1.0.0"
+
+INTERVAL = float(os.environ.get("RECORDING_WATCH_INTERVAL", "5"))
+RETENTION_DAYS = float(os.environ.get("RECORDING_WATCH_RETENTION_DAYS", "7"))
+RETENTION_SECONDS = RETENTION_DAYS * 86400
+
+VIDEO_EXTS = {
+    ".webm", ".mp4", ".mkv", ".avi", ".mov", ".flv", ".wmv", ".m4v",
+    ".mpg", ".mpeg", ".ts", ".mts", ".m2ts", ".3gp", ".ogv", ".vob",
+}
+
+
+def log(msg: str) -> None:
+    print(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {msg}", flush=True)
+
+
+def detect_recording_dir() -> Path:
+    """Resolve the default recordings directory across locales and desktops."""
+    env_dir = os.environ.get("RECORDING_WATCH_DIR")
+    if env_dir:
+        return Path(env_dir).expanduser()
+
+    candidates = []
+    xdg_videos = None
+    xdg_user_dir = shutil.which("xdg-user-dir")
+    if xdg_user_dir:
+        try:
+            out = subprocess.check_output(
+                [xdg_user_dir, "VIDEOS"], text=True, timeout=2
+            ).strip()
+            if out and out != str(Path.home()):
+                xdg_videos = Path(out)
+        except Exception:
+            pass
+    if not xdg_videos:
+        xdg_videos = Path.home() / "Videos"
+
+    candidates.extend([
+        Path.home() / "视频" / "录屏",
+        Path.home() / "Videos" / "Screencasts",
+        xdg_videos / "录屏",
+        xdg_videos / "Screencasts",
+    ])
+    for p in candidates:
+        if p.is_dir():
+            return p
+    # Nothing exists yet: prefer the localized GNOME default on this machine.
+    if (Path.home() / "视频").is_dir():
+        return Path.home() / "视频" / "录屏"
+    return Path.home() / "Videos" / "Screencasts"
+
+
+RECORDING_DIR = detect_recording_dir()
+LOCK_PATH = Path(
+    os.environ.get(
+        "RECORDING_WATCH_LOCK",
+        str(Path(os.environ.get("XDG_CACHE_HOME", str(Path.home() / ".cache")))
+            / "recording-watch.lock"),
+    )
+)
+
+
+def is_open_by_process(path: Path) -> bool:
+    """Return True if any local process currently holds the file open."""
+    target = os.path.realpath(path)
+    try:
+        proc_entries = os.listdir("/proc")
+    except OSError:
+        return False
+    for entry in proc_entries:
+        if not entry.isdigit():
+            continue
+        fd_dir = f"/proc/{entry}/fd"
+        try:
+            fds = os.listdir(fd_dir)
+        except OSError:
+            continue
+        for fd in fds:
+            try:
+                if os.readlink(f"{fd_dir}/{fd}") == target:
+                    return True
+            except OSError:
+                continue
+    return False
+
+
+def is_video(path: Path) -> bool:
+    return path.suffix.lower() in VIDEO_EXTS and not path.name.startswith(".")
+
+
+def cleanup_old_videos(now: float) -> None:
+    if not RECORDING_DIR.is_dir():
+        return
+    for root, dirs, files in os.walk(RECORDING_DIR):
+        dirs[:] = [d for d in dirs if not d.startswith(".")]
+        for name in files:
+            path = Path(root) / name
+            # Single-threaded loop: a .part seen during scan is stale from a crash.
+            if name.startswith(".") and name.endswith(".mp4.part"):
+                try:
+                    path.unlink()
+                    log(f"Removed stale temp file: {name}")
+                except OSError:
+                    pass
+                continue
+            if not is_video(path) or path.is_symlink():
+                continue
+            try:
+                st = path.stat()
+            except OSError:
+                continue
+            if now - st.st_mtime <= RETENTION_SECONDS:
+                continue
+            if is_open_by_process(path):
+                log(f"Skipping cleanup (file is open): {path}")
+                continue
+            try:
+                path.unlink()
+                age_days = (now - st.st_mtime) / 86400
+                log(f"Deleted video ({age_days:.1f} days old): {path.name}")
+            except OSError as e:
+                log(f"Failed to delete {path}: {e}")
+
+
+def convert_webm(src: Path) -> bool:
+    target = src.with_suffix(".mp4")
+    if target.exists():
+        return False  # Never overwrite an existing MP4.
+    tmp = src.parent / f".{target.name}.part"
+    cmd = [
+        "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
+        "-i", str(src),
+        "-map", "0:v:0", "-map", "0:a:0?",
+        # GNOME's WebM uses a 1ms timebase; passthrough avoids ffmpeg duplicating
+        # frames based on its misdetected frame rate (can be >100x faster).
+        "-fps_mode", "passthrough",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-b:a", "160k",
+        "-movflags", "+faststart",
+        "-f", "mp4", str(tmp),
+    ]
+    try:
+        st = src.stat()
+        log(f"Converting: {src.name}")
+        r = subprocess.run(cmd, capture_output=True, text=True)
+        if r.returncode != 0 or not tmp.exists() or tmp.stat().st_size == 0:
+            err = (r.stderr or "").strip().splitlines()
+            log(f"Conversion failed {src.name}: "
+                f"{err[-1] if err else 'ffmpeg exited ' + str(r.returncode)}")
+            tmp.unlink(missing_ok=True)
+            return False
+        # Keep the original recording timestamp so retention counts from capture time.
+        os.utime(tmp, ns=(st.st_atime_ns, st.st_mtime_ns))
+        os.replace(tmp, target)
+        src.unlink()
+        log(f"Converted: {src.name} -> {target.name}")
+        return True
+    except OSError as e:
+        log(f"Conversion error {src.name}: {e}")
+        tmp.unlink(missing_ok=True)
+        return False
+
+
+def main() -> int:
+    if not shutil.which("ffmpeg"):
+        log("ERROR: ffmpeg not found in PATH. Install it first (e.g. apt install ffmpeg).")
+        return 127
+
+    LOCK_PATH.parent.mkdir(parents=True, exist_ok=True)
+    lock_fp = open(LOCK_PATH, "w")
+    try:
+        fcntl.flock(lock_fp, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        log("Another recording-watch instance is already running; exiting.")
+        return 0
+
+    log(f"Started: dir={RECORDING_DIR} interval={INTERVAL:g}s retention={RETENTION_DAYS:g}d")
+    pending: dict[Path, tuple[int, int]] = {}
+    failed: dict[Path, tuple[int, int]] = {}
+
+    while True:
+        now = time.time()
+        if not RECORDING_DIR.is_dir():
+            log(f"Directory does not exist, waiting: {RECORDING_DIR}")
+            time.sleep(INTERVAL)
+            continue
+
+        cleanup_old_videos(now)
+
+        seen: set[Path] = set()
+        try:
+            webms = sorted(
+                p for p in RECORDING_DIR.glob("*.webm")
+                if p.is_file() and not p.is_symlink()
+            )
+        except OSError as e:
+            log(f"Scan failed: {e}")
+            webms = []
+
+        for src in webms:
+            seen.add(src)
+            try:
+                st = src.stat()
+                sig = (st.st_size, st.st_mtime_ns)
+            except OSError:
+                continue
+            prev = pending.get(src)
+            # First sighting: record signature and wait for the next scan.
+            if prev is None:
+                pending[src] = sig
+                continue
+            if prev != sig:
+                pending[src] = sig
+                failed.pop(src, None)
+                continue
+            if failed.get(src) == sig:
+                continue
+            if src.with_suffix(".mp4").exists():
+                continue
+            if is_open_by_process(src):
+                continue  # Still being recorded.
+            if convert_webm(src):
+                pending.pop(src, None)
+                failed.pop(src, None)
+            else:
+                failed[src] = sig
+
+        for p in list(pending):
+            if p not in seen:
+                pending.pop(p, None)
+        for p in list(failed):
+            if p not in seen:
+                failed.pop(p, None)
+
+        time.sleep(INTERVAL)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        pass
