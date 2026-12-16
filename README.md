@@ -100,7 +100,7 @@ Example log:
 sudo apt install ffmpeg
 
 # 2. Clone and install (idempotent)
-git clone <your-repo-url>/recording-watch.git
+git clone git@github.com:1505860074/recording-watch.git
 cd recording-watch
 ./install.sh
 ```
