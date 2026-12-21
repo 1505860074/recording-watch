@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "name": "odd-dimensions",
+  "intro": "自动将 GNOME 录屏 WebM 转为 MP4 并清理 7 天前视频",
+  "audience": "",
+  "phase": "",
+  "stack": [],
+  "entrypoints": [],
+  "how_to": {
+    "dev": "",
+    "test": "",
+    "deploy": ""
+  },
+  "updated_at": "2026-12-21T15:28:57+08:00",
+  "updated_by": {
+    "commit": "",
+    "model": ""
+  },
+  "lang": "zh"
+}

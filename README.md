@@ -1,5 +1,10 @@
 # recording-watch
 
+<!-- pm:begin -->
+> **项目状态**：进度、功能台账与目录说明统一维护在 `.pm/`（由 pm 管理）。速查 `pm show` · 结构 `pm tree`
+<!-- pm:end -->
+
+
 **Auto-convert screen recordings to MP4, skip in-progress recordings, and prune old videos — silently, in the background.**
 
 ![License](https://img.shields.io/badge/license-MIT-green.svg)

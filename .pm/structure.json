@@ -1,0 +1,75 @@
+{
+  "schema": 1,
+  "root": {
+    "path": ".",
+    "role": "",
+    "lang": {
+      "other": 0.62,
+      "shell": 0.25,
+      "docs": 0.12
+    },
+    "summary": "",
+    "children": [],
+    "children_hash": "da39a3ee5e6b",
+    "file_count": 8
+  },
+  "dirs": [
+    {
+      "path": ".",
+      "role": "",
+      "file_count": 8,
+      "summary": "",
+      "files": [
+        {
+          "path": ".gitattributes",
+          "role": "",
+          "core": false,
+          "lines": 1
+        },
+        {
+          "path": ".gitignore",
+          "role": "",
+          "core": false,
+          "lines": 7
+        },
+        {
+          "path": "LICENSE",
+          "role": "",
+          "core": false,
+          "lines": 21
+        },
+        {
+          "path": "README.md",
+          "role": "",
+          "core": false,
+          "lines": 306
+        },
+        {
+          "path": "install.sh",
+          "role": "",
+          "core": true,
+          "lines": 38
+        },
+        {
+          "path": "recording-watch",
+          "role": "",
+          "core": false,
+          "lines": 260
+        },
+        {
+          "path": "recording-watch.service",
+          "role": "",
+          "core": false,
+          "lines": 15
+        },
+        {
+          "path": "uninstall.sh",
+          "role": "",
+          "core": true,
+          "lines": 15
+        }
+      ],
+      "rest": ""
+    }
+  ]
+}

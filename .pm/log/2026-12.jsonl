@@ -1,0 +1,2 @@
+{"kind": "init", "summary": "rule-level baseline", "at": "2026-12-21T15:28:57+08:00", "id": "1797838137846"}
+{"kind": "update", "commit": "cd64914", "since": "main", "summary": "rule-level update", "data": {"applied": [], "files": [".gitignore", "README.md", "recording-watch", ".gitattributes", ".pm/"], "changed_dirs": []}, "at": "2026-12-21T15:29:32+08:00", "id": "1797838172210"}

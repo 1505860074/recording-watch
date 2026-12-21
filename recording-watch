@@ -14,7 +14,7 @@ import sys
 import time
 from pathlib import Path
 
-__version__ = "1.0.0"
+__version__ = "1.0.1"
 
 INTERVAL = float(os.environ.get("RECORDING_WATCH_INTERVAL", "5"))
 RETENTION_DAYS = float(os.environ.get("RECORDING_WATCH_RETENTION_DAYS", "7"))
@@ -147,6 +147,8 @@ def convert_webm(src: Path) -> bool:
         "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
         "-i", str(src),
         "-map", "0:v:0", "-map", "0:a:0?",
+        # libx264 with yuv420p requires even dimensions; pad odd captures by 1px.
+        "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2",
         # GNOME's WebM uses a 1ms timebase; passthrough avoids ffmpeg duplicating
         # frames based on its misdetected frame rate (can be >100x faster).
         "-fps_mode", "passthrough",
